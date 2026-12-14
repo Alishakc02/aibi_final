@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from aibi.api import ai_router, auth, data_router
 from aibi.service import report_service
 from aibi.setting import Settings
+from aibi.util import mailer
 from aibi.util.context import allowed_region
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -28,7 +29,9 @@ async def scheduled_reports():
         await asyncio.sleep(Settings.REPORT_EVERY_HOURS * 3600)
         try:
             Path("reports").mkdir(exist_ok=True)
-            Path(f"reports/sales_{int(time.time())}.pdf").write_bytes(report_service.build("pdf"))
+            pdf = report_service.build("pdf")
+            Path(f"reports/sales_{int(time.time())}.pdf").write_bytes(pdf)
+            await asyncio.to_thread(mailer.send_report, pdf)
         except Exception:
             audit.exception("scheduled report failed")
 

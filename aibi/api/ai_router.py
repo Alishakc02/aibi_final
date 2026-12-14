@@ -2,8 +2,9 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
-from aibi.service import insight_service, report_service
+from aibi.service import agent_service, insight_service, report_service
 from aibi.service.analyst_service import AnalystService
+from aibi.setting import Settings
 
 router = APIRouter()
 
@@ -20,6 +21,13 @@ def semantic():
 @router.post("/ask")
 def ask(q: Question):
     return AnalystService().ask(q.question)
+
+
+@router.post("/analyze")
+def analyze(q: Question):
+    if not Settings.LLM_API_KEY:
+        raise ValueError("The planner needs an AI key")
+    return agent_service.plan_and_answer(q.question, AnalystService().ask)
 
 
 @router.get("/investigate")
