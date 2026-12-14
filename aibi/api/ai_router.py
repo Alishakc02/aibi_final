@@ -2,7 +2,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
-from aibi.service import agent_service, insight_service, report_service
+from aibi.service import agent_service, insight_service, investigation_agent, report_service
 from aibi.service.analyst_service import AnalystService
 from aibi.setting import Settings
 
@@ -32,7 +32,7 @@ def analyze(q: Question):
 
 @router.get("/investigate")
 def investigate():
-    return insight_service.investigate()
+    return investigation_agent.investigate()
 
 
 @router.get("/anomalies")

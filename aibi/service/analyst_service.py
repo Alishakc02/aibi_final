@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
 from aibi.entity.query import QueryRequest
-from aibi.service import agent_service, insight_service
+from aibi.service import agent_service, investigation_agent
 from aibi.service.data_service import DataService, get_source
 from aibi.service.query_service import QueryService
 from aibi.setting import Settings
@@ -72,7 +72,7 @@ def parse(question: str) -> dict:
 
 
 def explain(direction: str) -> dict:
-    r = insight_service.investigate()
+    r = investigation_agent.investigate()
     if "change" not in r:
         return {"answer": r["message"]}
     change = r["change"]
@@ -81,6 +81,7 @@ def explain(direction: str) -> dict:
     if change:
         parts = ", ".join(f"{k}: {v:+}" for k, v in r["change_by_region"].items())
         answer += f" Change by region: {parts}."
+        answer += " " + " ".join(r["findings"])
     return {"answer": answer, "metric_used": "revenue", "explanation": r["note"]}
 
 
