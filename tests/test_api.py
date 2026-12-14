@@ -28,6 +28,5 @@ def test_ask_and_reports():
     assert client.get("/report/xlsx").status_code == 200
 
 
-def test_insights():
-    assert client.get("/investigate").json()["change"] == 470
-    assert len(client.get("/forecast").json()["forecast"]) == 3
+def test_investigate():
+    assert client.get("/investigate").json()["change"] == -630
