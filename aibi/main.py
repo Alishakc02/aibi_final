@@ -10,7 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from aibi.api import ai_router, data_router
+from aibi.api import ai_router, auth, data_router
 from aibi.service import report_service
 from aibi.setting import Settings
 
@@ -41,10 +41,13 @@ app = FastAPI(title="AIBI Platform", lifespan=lifespan)
 
 @app.middleware("http")
 async def auth_and_audit(request: Request, call_next):
-    open_path = request.url.path in ("/hc", "/docs", "/openapi.json") or request.method == "OPTIONS"
+    open_path = request.url.path in ("/hc", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
     key = request.headers.get("x-api-key", "")
-    if Settings.APP_API_KEY and not open_path and not secrets.compare_digest(key.encode(), Settings.APP_API_KEY.encode()):
-        return JSONResponse(status_code=401, content={"error": "Invalid API key"})
+    if (Settings.APP_PASSWORD or Settings.APP_API_KEY) and not open_path:
+        has_key = bool(Settings.APP_API_KEY) and secrets.compare_digest(key.encode(), Settings.APP_API_KEY.encode())
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if not (has_key or (Settings.APP_PASSWORD and auth.valid(token))):
+            return JSONResponse(status_code=401, content={"error": "Please log in"})
     start = time.time()
     response = await call_next(request)
     audit.info("%s %s %s %.0fms", request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
@@ -52,6 +55,7 @@ async def auth_and_audit(request: Request, call_next):
 
 
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(auth.router)
 app.include_router(data_router.router)
 app.include_router(ai_router.router)
 

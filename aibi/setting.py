@@ -8,6 +8,8 @@ load_dotenv()
 class Settings:
     LLM_API_KEY = os.getenv("LLM_API_KEY", "")
     LLM_MODEL = os.getenv("LLM_MODEL", "claude-sonnet-5-5")
+    APP_USERNAME = os.getenv("APP_USERNAME", "admin")
+    APP_PASSWORD = os.getenv("APP_PASSWORD", "")
     APP_API_KEY = os.getenv("APP_API_KEY", "")
     REPORT_EVERY_HOURS = float(os.getenv("REPORT_EVERY_HOURS", "0"))
     API_PORT = int(os.getenv("API_PORT", "8000"))
