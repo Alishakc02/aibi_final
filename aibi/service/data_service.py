@@ -8,6 +8,8 @@ from aibi.util.context import allowed_region
 
 
 def get_source(name: str) -> DataSource:
+    if name == "csv" and Settings.DATA_SOURCE == "postgres":
+        name = "postgres"  # run the whole app from PostgreSQL
     if name == "csv":
         return CsvSource(Settings.CSV_PATH)
     if name == "postgres" and Settings.DATABASE_URL:

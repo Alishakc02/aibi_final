@@ -20,6 +20,7 @@ class Settings:
     SMTP_USER = os.getenv("SMTP_USER", "")
     SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
     REPORT_TO = os.getenv("REPORT_TO", "")
+    DATA_SOURCE = os.getenv("DATA_SOURCE", "csv")
     API_PORT = int(os.getenv("API_PORT", "8000"))
     CSV_PATH = os.getenv("CSV_PATH", "examples/sales.csv")
     DATABASE_URL = os.getenv("DATABASE_URL", "")

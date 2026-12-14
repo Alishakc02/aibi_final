@@ -13,4 +13,7 @@ class PostgresSource(DataSource):
         table = Table(self.table, MetaData(), autoload_with=self.engine)
         with self.engine.connect() as conn:
             rows = [dict(r) for r in conn.execute(select(table)).mappings()]
-        return pl.DataFrame(rows, infer_schema_length=None)
+        df = pl.DataFrame(rows, infer_schema_length=None)
+        if isinstance(df.schema.get("order_date"), pl.Datetime):
+            df = df.with_columns(pl.col("order_date").dt.date())  # same type as the CSV
+        return df

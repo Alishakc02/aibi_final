@@ -13,3 +13,4 @@ def no_auth(monkeypatch):
     monkeypatch.setattr(Settings, "VIEWER_PASSWORD", "")
     monkeypatch.setattr(Settings, "LLM_API_KEY", "")
     monkeypatch.setattr(Settings, "CSV_PATH", "examples/sales.csv")
+    monkeypatch.setattr(Settings, "DATA_SOURCE", "csv")
