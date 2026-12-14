@@ -16,23 +16,35 @@ class Login(BaseModel):
     password: str
 
 
-def sign(expires: str) -> str:
-    return hmac.new(Settings.APP_PASSWORD.encode(), expires.encode(), hashlib.sha256).hexdigest()
+def users() -> dict[str, dict]:
+    """Configured accounts. The region limit is None for the admin."""
+    found = {}
+    if Settings.VIEWER_PASSWORD:
+        found[Settings.VIEWER_USERNAME] = {"password": Settings.VIEWER_PASSWORD, "role": "viewer",
+                                           "region": Settings.VIEWER_REGION}
+    if Settings.APP_PASSWORD:
+        found[Settings.APP_USERNAME] = {"password": Settings.APP_PASSWORD, "role": "admin", "region": None}
+    return found
 
 
-def valid(token: str) -> bool:
-    expires, _, signature = token.partition(".")
+def sign(payload: str) -> str:
+    return hmac.new(Settings.APP_PASSWORD.encode(), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def current_user(token: str) -> str | None:
+    payload, _, signature = token.rpartition(".")
+    expires, _, username = payload.partition(".")
     if not (expires.isdigit() and int(expires) > time.time()):
-        return False
-    return secrets.compare_digest(signature.encode(), sign(expires).encode())
+        return None
+    if not secrets.compare_digest(signature.encode(), sign(payload).encode()):
+        return None
+    return username if username in users() else None
 
 
 @router.post("/login")
 def login(body: Login):
-    ok = (Settings.APP_PASSWORD
-          and secrets.compare_digest(body.username.encode(), Settings.APP_USERNAME.encode())
-          and secrets.compare_digest(body.password.encode(), Settings.APP_PASSWORD.encode()))
-    if not ok:
+    user = users().get(body.username)
+    if not (user and secrets.compare_digest(body.password.encode(), user["password"].encode())):
         raise HTTPException(401, "Wrong username or password")
-    expires = str(int(time.time()) + 8 * 3600)
-    return {"token": f"{expires}.{sign(expires)}"}
+    payload = f"{int(time.time()) + 8 * 3600}.{body.username}"
+    return {"token": f"{payload}.{sign(payload)}", "role": user["role"]}

@@ -1,7 +1,10 @@
+import polars as pl
+
 from aibi.repo.base_source import DataSource
 from aibi.repo.csv_source import CsvSource
 from aibi.repo.postgres_source import PostgresSource
 from aibi.setting import Settings
+from aibi.util.context import allowed_region
 
 
 def get_source(name: str) -> DataSource:
@@ -17,7 +20,14 @@ class DataService:
         self.source = source
 
     def load_data(self):
-        return self.source.load()
+        df = self.source.load()
+        region = allowed_region.get()
+        if region is None:
+            return df
+        # every query, preview and report passes through here
+        if "region" not in df.columns:
+            raise ValueError("This data cannot be limited by region")
+        return df.filter(pl.col("region") == region)
 
     def get_schema(self):
         return {c: str(t) for c, t in self.load_data().schema.items()}

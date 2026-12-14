@@ -13,9 +13,14 @@ from fastapi.responses import JSONResponse
 from aibi.api import ai_router, auth, data_router
 from aibi.service import report_service
 from aibi.setting import Settings
+from aibi.util.context import allowed_region
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 audit = logging.getLogger("aibi.audit")
+Path("logs").mkdir(exist_ok=True)
+file_log = logging.FileHandler("logs/audit.log")
+file_log.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+audit.addHandler(file_log)
 
 
 async def scheduled_reports():
@@ -43,14 +48,22 @@ app = FastAPI(title="AIBI Platform", lifespan=lifespan)
 async def auth_and_audit(request: Request, call_next):
     open_path = request.url.path in ("/hc", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
     key = request.headers.get("x-api-key", "")
+    username, region = "anonymous", None
     if (Settings.APP_PASSWORD or Settings.APP_API_KEY) and not open_path:
         has_key = bool(Settings.APP_API_KEY) and secrets.compare_digest(key.encode(), Settings.APP_API_KEY.encode())
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if not (has_key or (Settings.APP_PASSWORD and auth.valid(token))):
+        name = auth.current_user(token) if Settings.APP_PASSWORD else None
+        if has_key:
+            username = "api-key"
+        elif name:
+            username, region = name, auth.users()[name]["region"]
+        else:
+            audit.info("user=anonymous %s %s 401", request.method, request.url.path)
             return JSONResponse(status_code=401, content={"error": "Please log in"})
+    allowed_region.set(region)
     start = time.time()
     response = await call_next(request)
-    audit.info("%s %s %s %.0fms", request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
+    audit.info("user=%s %s %s %s %.0fms", username, request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
     return response
 
 
