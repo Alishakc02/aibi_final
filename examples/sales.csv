@@ -1,0 +1,7 @@
+order_id,order_date,region,product,customer,amount
+1,2026-10-03,East,Laptop,Asha,900
+2,2026-10-15,West,Phone,Bikash,450
+3,2026-11-02,East,Phone,Chitra,500
+4,2026-11-20,North,Monitor,Dipak,220
+5,2026-12-01,West,Laptop,Asha,950
+6,2026-12-09,East,Monitor,Bikash,240

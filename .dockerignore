@@ -1,0 +1,4 @@
+.env
+.venv
+aibi_ui
+__pycache__

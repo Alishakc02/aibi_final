@@ -1,0 +1,70 @@
+import asyncio
+import logging
+import secrets
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from aibi.api import ai_router, data_router
+from aibi.service import report_service
+from aibi.setting import Settings
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+audit = logging.getLogger("aibi.audit")
+
+
+async def scheduled_reports():
+    while True:
+        await asyncio.sleep(Settings.REPORT_EVERY_HOURS * 3600)
+        try:
+            Path("reports").mkdir(exist_ok=True)
+            Path(f"reports/sales_{int(time.time())}.pdf").write_bytes(report_service.build("pdf"))
+        except Exception:
+            audit.exception("scheduled report failed")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(scheduled_reports()) if Settings.REPORT_EVERY_HOURS > 0 else None
+    yield
+    if task:
+        task.cancel()
+
+
+app = FastAPI(title="AIBI Platform", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def auth_and_audit(request: Request, call_next):
+    open_path = request.url.path in ("/hc", "/docs", "/openapi.json") or request.method == "OPTIONS"
+    key = request.headers.get("x-api-key", "")
+    if Settings.APP_API_KEY and not open_path and not secrets.compare_digest(key.encode(), Settings.APP_API_KEY.encode()):
+        return JSONResponse(status_code=401, content={"error": "Invalid API key"})
+    start = time.time()
+    response = await call_next(request)
+    audit.info("%s %s %s %.0fms", request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
+    return response
+
+
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(data_router.router)
+app.include_router(ai_router.router)
+
+
+@app.exception_handler(ValueError)
+def bad_request(request: Request, exc: ValueError):
+    return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@app.get("/hc")
+def health():
+    return {"status": "OK"}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=Settings.API_PORT)
