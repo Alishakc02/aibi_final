@@ -1,5 +1,6 @@
 import io
 from datetime import datetime
+from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
 from reportlab.graphics.charts.barcharts import VerticalBarChart
@@ -9,7 +10,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from aibi.entity.query import QueryRequest
-from aibi.service import insight_service
+from aibi.service import insight_service, reporting_agent
 from aibi.service.query_service import QueryService
 
 
@@ -57,11 +58,15 @@ def pdf(months: list[dict]) -> bytes:
         findings = [f"The {best_region['label']} region generated the highest revenue of {money(best_region['value'])}.",
                     f"{best_month[0]} recorded the highest monthly revenue of {money(best_month[1])}."]
 
+    facts = {"total_revenue": total, "orders": orders, "average_order_value": round(average, 2),
+             "highest_order": highest, "revenue_by_region": {str(r["label"]): r["value"] for r in regions},
+             "revenue_by_month": dict(named)}
+    text = reporting_agent.narrative(facts, " ".join([summary] + findings))
     s = getSampleStyleSheet()
     story = [Paragraph("AIBI Sales Analytics Report", s["Title"]),
              Paragraph(f"Generated: {datetime.now():%d %B %Y, %H:%M}", s["Normal"]),
              Paragraph("Executive Summary", s["Heading2"]),
-             Paragraph(" ".join([summary] + findings), s["Normal"]),
+             Paragraph(escape(text), s["Normal"]),
              Paragraph("Key Performance Indicators", s["Heading2"]),
              table(["Metric", "Value"], [["Total Revenue", money(total)], ["Total Orders", str(orders)],
                                          ["Average Order Value", money(average)], ["Highest Order", money(highest)]]),
