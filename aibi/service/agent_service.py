@@ -7,11 +7,14 @@ import httpx
 from aibi.entity.metric import DATASET, METRICS, TERMS
 from aibi.service.sql_service import run_sql
 from aibi.util import llm
-from aibi.util.context import allowed_region
+from aibi.setting import Settings
+from aibi.util.context import allowed_region, request_id
 
 
 def lineage() -> dict:
-    return {"dataset": DATASET["name"], "region_limit": allowed_region.get(),
+    source = "postgres" if Settings.DATA_SOURCE == "postgres" else f"csv:{Settings.CSV_PATH}"
+    return {"dataset": DATASET["name"], "source": source, "region_limit": allowed_region.get(),
+            "request_id": request_id.get(),
             "run_at": datetime.now().isoformat(timespec="seconds")}
 
 

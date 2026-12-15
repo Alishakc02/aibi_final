@@ -2,6 +2,7 @@ import asyncio
 import logging
 import secrets
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,13 +15,23 @@ from aibi.api import ai_router, auth, data_router
 from aibi.service import report_service
 from aibi.setting import Settings
 from aibi.util import mailer
-from aibi.util.context import allowed_region
+from aibi.util.context import allowed_region, request_id
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+class RequestIdFilter(logging.Filter):
+    def filter(self, record):
+        record.rid = request_id.get()
+        return True
+
+
+FORMAT = "%(asctime)s [%(rid)s] %(message)s"
+logging.basicConfig(level=logging.INFO, format=FORMAT)
+for handler in logging.getLogger().handlers:
+    handler.addFilter(RequestIdFilter())
 audit = logging.getLogger("aibi.audit")
 Path("logs").mkdir(exist_ok=True)
 file_log = logging.FileHandler("logs/audit.log")
-file_log.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+file_log.setFormatter(logging.Formatter(FORMAT))
+file_log.addFilter(RequestIdFilter())
 audit.addHandler(file_log)
 
 
@@ -49,6 +60,8 @@ app = FastAPI(title="AIBI Platform", lifespan=lifespan)
 
 @app.middleware("http")
 async def auth_and_audit(request: Request, call_next):
+    rid = uuid.uuid4().hex[:8]
+    request_id.set(rid)
     open_path = request.url.path in ("/hc", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
     key = request.headers.get("x-api-key", "")
     username, region = "anonymous", None
@@ -62,15 +75,17 @@ async def auth_and_audit(request: Request, call_next):
             username, region = name, auth.users()[name]["region"]
         else:
             audit.info("user=anonymous %s %s 401", request.method, request.url.path)
-            return JSONResponse(status_code=401, content={"error": "Please log in"})
+            return JSONResponse(status_code=401, content={"error": "Please log in"}, headers={"X-Request-ID": rid})
     allowed_region.set(region)
     start = time.time()
     response = await call_next(request)
+    response.headers["X-Request-ID"] = rid
     audit.info("user=%s %s %s %s %.0fms", username, request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
     return response
 
 
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["X-Request-ID"])
 app.include_router(auth.router)
 app.include_router(data_router.router)
 app.include_router(ai_router.router)

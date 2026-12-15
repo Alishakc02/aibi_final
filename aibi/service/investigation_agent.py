@@ -1,6 +1,6 @@
 """Investigation Agent: drills a monthly change down by region, product and customer."""
 from aibi.entity.query import QueryRequest
-from aibi.service import insight_service
+from aibi.service import agent_service, insight_service
 from aibi.service.query_service import QueryService
 
 DIMENSIONS = ("region", "product", "customer")
@@ -25,5 +25,6 @@ def investigate() -> dict:
         name, amount = changes[0] if result["change"] < 0 else changes[-1]
         if amount * result["change"] > 0:
             findings.append(f"Largest {dimension} contributor: {name} ({amount:+,.0f}).")
+    result["lineage"] = agent_service.lineage()
     result["findings"] = findings or ["No single contributor moved with the total."]
     return result
