@@ -14,7 +14,10 @@ class QueryService:
                 raise ValueError(f"Unknown column: {name}")
             return '"' + name.replace('"', '""') + '"'
 
-        value = f"{req.aggregation}({column(req.metric)}) AS value"
+        value = f"{req.aggregation}({column(req.metric)})"
+        if req.per_metric:
+            value += f" / NULLIF({req.per_aggregation}({column(req.per_metric)}), 0)"
+        value += " AS value"
         label = None
         if req.group_by:
             label = column(req.group_by)

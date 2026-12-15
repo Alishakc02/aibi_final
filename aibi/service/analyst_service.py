@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
 from aibi.entity.query import QueryRequest
-from aibi.service import agent_service, investigation_agent
+from aibi.service import agent_service, investigation_agent, semantic_service
 from aibi.service.data_service import DataService, get_source
 from aibi.service.query_service import QueryService
 from aibi.setting import Settings
@@ -107,7 +107,7 @@ class AnalystService:
         name = p.get("metric_name")
         if name not in METRICS:
             return agent_service.answer_with_sql(question) if Settings.LLM_API_KEY else CANNOT
-        req = QueryRequest(**METRICS[name], group_by=p.get("group_by"), date_part=p.get("date_part"),
+        req = QueryRequest(**semantic_service.metric_fields(name), group_by=p.get("group_by"), date_part=p.get("date_part"),
                            filters=p.get("filters") or {}, month=p.get("month"))
         rows = QueryService().run(req)
         empty = not rows or all(r["value"] is None for r in rows)
@@ -115,5 +115,5 @@ class AnalystService:
             f"{r.get('label', name)}: {round(r['value'], 2)}" for r in rows)
         return {"answer": answer, "data_used": DATASET["name"], "metric_used": name,
                 "query": req.model_dump(), "rows": rows, "lineage": agent_service.lineage(),
-                "explanation": f"{req.aggregation}({req.metric}) from {req.source}"
+                "explanation": f"{METRICS[name]['formula']} from {req.source}"
                                + (f" for {req.month}" if req.month else "")}
