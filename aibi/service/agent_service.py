@@ -5,6 +5,7 @@ import duckdb
 import httpx
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
+from aibi.service import result_validator
 from aibi.service.sql_service import run_sql
 from aibi.util import llm
 from aibi.setting import Settings
@@ -31,7 +32,7 @@ def answer_with_sql(question: str) -> dict:
     if not rows or all(v is None for v in rows[0].values()):
         return {"answer": "No data found."}
     answer = ", ".join(" ".join(f"{v}" for v in r.values()) for r in rows[:10])
-    return {"answer": answer, "data_used": DATASET["name"], "query": sql, "rows": rows,
+    return {"answer": answer, "data_used": DATASET["name"], "query": sql, "rows": rows, "warnings": result_validator.check(rows),
             "explanation": "SQL written by the AI, checked as read-only. Please verify it matches your question.",
             "lineage": lineage()}
 

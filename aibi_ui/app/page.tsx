@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const API = "http://localhost:8000";
 type Row = { label?: string; value: number };
@@ -21,9 +21,9 @@ async function send(path: string, body?: object) {
   return res;
 }
 
-async function download(type: string) {
-  const url = URL.createObjectURL(await (await send(`/report/${type}`)).blob());
-  Object.assign(document.createElement("a"), { href: url, download: `sales.${type}` }).click();
+async function download(type: string, template = "sales") {
+  const url = URL.createObjectURL(await (await send(`/report/${type}?template=${template}`)).blob());
+  Object.assign(document.createElement("a"), { href: url, download: `${template}.${type}` }).click();
   URL.revokeObjectURL(url);
 }
 
@@ -66,13 +66,13 @@ function Donut({ rows }: { rows: Row[] }) {
   </>);
 }
 
-function Line({ rows }: { rows: Row[] }) {
+function Line({ rows, name = month }: { rows: Row[]; name?: (label: string) => string }) {
   const max = Math.max(...rows.map((r) => r.value), 1);
   const points = rows.map((r, i) => `${rows.length > 1 ? (i / (rows.length - 1)) * 580 + 10 : 300},${150 - (r.value / max) * 135}`);
   return (
     <svg viewBox="0 0 600 160" width="100%" role="img" aria-label="Orders by month">
       <polyline points={points.join(" ")} fill="none" stroke="var(--b)" strokeWidth="3" />
-      {points.map((p, i) => <circle key={i} cx={p.split(",")[0]} cy={p.split(",")[1]} r="5" fill="var(--b)"><title>{`${month(rows[i].label!)}: ${rows[i].value}`}</title></circle>)}
+      {points.map((p, i) => <circle key={i} cx={p.split(",")[0]} cy={p.split(",")[1]} r="5" fill="var(--b)"><title>{`${name(rows[i].label!)}: ${rows[i].value}`}</title></circle>)}
     </svg>
   );
 }
@@ -84,6 +84,50 @@ function Bars({ rows }: { rows: Row[] }) {
       <div><span>{r.label ?? "Total"}</span><b>{fmt(r.value)}</b></div>
       <i style={{ width: `${(r.value / max) * 100}%`, background: COLORS[i % 4] }} />
     </div>))}</>);
+}
+
+function Result({ result }: { result: any }) {
+  return (<>
+    {!result.steps && (result.rows || result.answer) && <Answer r={result} />}
+    {result.steps && result.steps.map((s: any, i: number) => (
+      <div key={i}><p className="muted">Step {i + 1}: {s.question}</p><Answer r={s} /></div>))}
+    {result.findings && result.findings.map((f: string) => <p key={f}>{f}</p>)}
+    {result.change_by_region && (<>
+      <p><b>Revenue changed by {fmt(result.change)} from {month(result.from)} to {month(result.to)}.</b></p>
+      {Object.entries(result.change_by_region).map(([k, v]) => <p key={k}>{k}: {fmt(v as number)}</p>)}
+      <p className="muted">{result.note}</p>
+    </>)}
+    {result.message && <p>{result.message}</p>}
+    <details><summary>Explain</summary><pre>{JSON.stringify(result, null, 2)}</pre></details>
+  </>);
+}
+
+function AnswerChart({ rows }: { rows: Row[] }) {
+  const dated = rows.every((r) => /^\d{4}-\d{2}-\d{2}/.test(String(r.label)));
+  const [kind, setKind] = useState<"bar" | "line" | "pie">(dated ? "line" : "bar");
+  const shown = dated ? rows.map((r) => ({ ...r, label: month(r.label!) })) : rows;
+  if (rows.length < 2 || rows.some((r) => r.label == null)) return <Bars rows={rows} />;
+  return (<>
+    <div className="ask">
+      {(["bar", "line", "pie"] as const).map((k) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}
+    </div>
+    {kind === "bar" && <Bars rows={shown} />}
+    {kind === "line" && <Line rows={shown} name={(l) => l} />}
+    {kind === "pie" && <Donut rows={shown} />}
+    <details><summary>Table</summary>
+      <div className="table"><table><thead><tr><th>label</th><th>value</th></tr></thead>
+        <tbody>{shown.map((r, i) => <tr key={i}><td>{r.label}</td><td>{fmt(r.value)}</td></tr>)}</tbody></table></div>
+    </details>
+  </>);
+}
+
+function Answer({ r }: { r: any }) {
+  const rows: Row[] | undefined = Array.isArray(r.rows) && r.rows.length && r.rows.every((x: any) => typeof x.value === "number") ? r.rows : undefined;
+  return (<>
+    {r.answer && (!rows || rows.length === 1) && <p><b>{r.answer}</b></p>}
+    {rows && <div style={{ marginTop: 16 }}><AnswerChart key={JSON.stringify(rows)} rows={rows} /></div>}
+    {Array.isArray(r.warnings) && r.warnings.map((w: string) => <p className="muted" key={w}>Warning: {w}</p>)}
+  </>);
 }
 
 export default function Page() {
@@ -98,7 +142,7 @@ function Dashboard() {
   const [theme, setTheme] = useState("ocean");
   const [data, setData] = useState<any>(null);
   const [q, setQ] = useState("revenue by region");
-  const [result, setResult] = useState<any>(null);
+  const [history, setHistory] = useState<{ id: number; title: string; result: any }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -108,10 +152,24 @@ function Dashboard() {
       .catch(() => setError("Can't load data. Check that the backend is running on port 8000, then refresh."));
   }, []);
 
-  async function run(action: () => Promise<any>) {
-    setBusy(true); setError(""); setResult(null);
-    try { setResult(await action()); } catch (e) { setError(String(e)); }
+  const input = useRef<HTMLInputElement>(null);
+
+  async function run(title: string, action: () => Promise<any>): Promise<boolean> {
+    setBusy(true); setError("");
+    try {
+      const result = await action();
+      setHistory((h) => [{ id: Date.now(), title, result }, ...h]); // keep earlier answers
+      setBusy(false);
+      return true;
+    } catch (e) { setError(String(e)); }
     setBusy(false);
+    return false;
+  }
+
+  // after a typed question is answered, empty the box so the next one can be typed straight away
+  async function ask(path: string, title: string) {
+    if (!q.trim()) return;
+    if (await run(title, () => call(path, { question: q }))) { setQ(""); input.current?.focus(); }
   }
 
   const all: any[] = data?.rows ?? [];
@@ -183,24 +241,23 @@ function Dashboard() {
         </>)}
         <section id="ask" className="card">
           <h2>Ask your data</h2>
-          <form className="ask" onSubmit={(e) => { e.preventDefault(); run(() => call("/ask", { question: q })); }}>
-            <input aria-label="Question" value={q} onChange={(e) => setQ(e.target.value)} />
+          <form className="ask" onSubmit={(e) => { e.preventDefault(); ask("/ask", q); }}>
+            <input ref={input} aria-label="Question" placeholder="Ask another question…" value={q} onChange={(e) => setQ(e.target.value)} />
             <button disabled={busy}>{busy ? "Working…" : "Ask"}</button>
-            <button type="button" disabled={busy} onClick={() => run(() => call("/investigate"))}>Investigate latest change</button>
+            <button type="button" disabled={busy} onClick={() => run("Investigate latest change", () => call("/investigate"))}>Investigate latest change</button>
+            <button type="button" disabled={busy} onClick={() => ask("/analyze", `Plan: ${q}`)}>Plan a complex question</button>
           </form>
-          {result?.rows ? <div style={{ marginTop: 16 }}><Bars rows={result.rows} /></div>
-            : result?.answer && <p><b>{result.answer}</b></p>}
-          {result?.change_by_region && (<>
-            <p><b>Revenue changed by {fmt(result.change)} from {month(result.from)} to {month(result.to)}.</b></p>
-            {Object.entries(result.change_by_region).map(([k, v]) => <p key={k}>{k}: {fmt(v as number)}</p>)}
-            <p className="muted">{result.note}</p>
-          </>)}
-          {result?.message && <p>{result.message}</p>}
-          {result && <details><summary>Explain</summary><pre>{JSON.stringify(result, null, 2)}</pre></details>}
+          {history.length > 0 && <button type="button" onClick={() => setHistory([])}>Clear history</button>}
+          {history.map((h) => (
+            <div key={h.id} style={{ marginTop: 20, paddingTop: 12, borderTop: "1px solid var(--line, #8883)" }}>
+              <p className="muted">You asked: {h.title}</p>
+              <Result result={h.result} />
+            </div>))}
         </section>
         <section id="reports" className="card">
           <h2>Reports</h2>
-          <div className="ask"><button onClick={() => download("pdf")}>Download PDF report</button><button onClick={() => download("xlsx")}>Download Excel report</button></div>
+          <div className="ask"><button onClick={() => download("pdf")}>Download PDF report</button><button onClick={() => download("xlsx")}>Download Excel report</button>
+            <button onClick={() => download("pdf", "products")}>Product and customer PDF</button><button onClick={() => download("xlsx", "products")}>Product and customer Excel</button></div>
         </section>
       </main>
     </div>

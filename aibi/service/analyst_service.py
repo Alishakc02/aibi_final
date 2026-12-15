@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 from aibi.entity.metric import DATASET, METRICS, TERMS
 from aibi.entity.query import QueryRequest
-from aibi.service import agent_service, investigation_agent, semantic_service
+from aibi.service import agent_service, investigation_agent, result_validator, semantic_service
 from aibi.service.data_service import DataService, get_source
 from aibi.service.query_service import QueryService
 from aibi.setting import Settings
@@ -114,6 +114,6 @@ class AnalystService:
         answer = "No data found." if empty else ", ".join(
             f"{r.get('label', name)}: {round(r['value'], 2)}" for r in rows)
         return {"answer": answer, "data_used": DATASET["name"], "metric_used": name,
-                "query": req.model_dump(), "rows": rows, "lineage": agent_service.lineage(),
+                "query": req.model_dump(), "rows": rows, "warnings": result_validator.check(rows), "lineage": agent_service.lineage(),
                 "explanation": f"{METRICS[name]['formula']} from {req.source}"
                                + (f" for {req.month}" if req.month else "")}

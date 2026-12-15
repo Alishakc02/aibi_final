@@ -46,6 +46,6 @@ def forecast(periods: int = 3):
 
 
 @router.get("/report/{fmt}")
-def report(fmt: str):
-    return Response(report_service.build(fmt), media_type="application/octet-stream",
-                    headers={"Content-Disposition": f"attachment; filename=sales.{fmt}"})
+def report(fmt: str, template: str = "sales"):
+    return Response(report_service.build(fmt, template), media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename={template}.{fmt}"})
