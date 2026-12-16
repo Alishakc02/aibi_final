@@ -4,3 +4,5 @@ aibi_ui
 __pycache__
 
 logs
+
+users.db

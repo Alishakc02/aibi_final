@@ -1,21 +1,22 @@
 from fastapi.testclient import TestClient
 
 from aibi.main import app
+from aibi.repo import user_repo
 from aibi.setting import Settings
 
 client = TestClient(app)
 
 
+def headers(user, password, role):
+    r = client.post("/login", json={"username": user, "password": password, "role": role})
+    return {"Authorization": f"Bearer {r.json()['token']}"}
+
+
 def test_viewer_sees_only_own_region(monkeypatch):
-    for name, value in {"APP_PASSWORD": "admin-pass", "VIEWER_PASSWORD": "view-pass",
-                        "VIEWER_REGION": "East"}.items():
-        monkeypatch.setattr(Settings, name, value)
-
-    def headers(user, password):
-        token = client.post("/login", json={"username": user, "password": password}).json()["token"]
-        return {"Authorization": f"Bearer {token}"}
-
-    viewer, admin = headers("viewer", "view-pass"), headers(Settings.APP_USERNAME, "admin-pass")
+    monkeypatch.setattr(Settings, "AUTH_REQUIRED", True)
+    user_repo.create("boss", "admin-pass-1", "admin")
+    user_repo.create("east", "viewer-pass-1", "viewer", "East")
+    viewer, admin = headers("east", "viewer-pass-1", "viewer"), headers("boss", "admin-pass-1", "admin")
 
     def total(who):
         return client.post("/query", json={}, headers=who).json()[0]["value"]

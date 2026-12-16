@@ -65,14 +65,15 @@ async def auth_and_audit(request: Request, call_next):
     open_path = request.url.path in ("/hc", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
     key = request.headers.get("x-api-key", "")
     username, region = "anonymous", None
-    if (Settings.APP_PASSWORD or Settings.APP_API_KEY) and not open_path:
+    auth_on = Settings.AUTH_REQUIRED or bool(Settings.APP_API_KEY)
+    request.state.role = None if auth_on else "admin"  # with login switched off (tests only) everything is open
+    if auth_on and not open_path:
         has_key = bool(Settings.APP_API_KEY) and secrets.compare_digest(key.encode(), Settings.APP_API_KEY.encode())
-        token = request.headers.get("authorization", "").removeprefix("Bearer ")
-        name = auth.current_user(token) if Settings.APP_PASSWORD else None
+        user = None if has_key else auth.current_user(request.headers.get("authorization", "").removeprefix("Bearer "))
         if has_key:
-            username = "api-key"
-        elif name:
-            username, region = name, auth.users()[name]["region"]
+            username, request.state.role = "api-key", "admin"
+        elif user:
+            username, region, request.state.role = user["username"], user["region"], user["role"]
         else:
             audit.info("user=anonymous %s %s 401", request.method, request.url.path)
             return JSONResponse(status_code=401, content={"error": "Please log in"}, headers={"X-Request-ID": rid})

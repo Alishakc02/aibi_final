@@ -30,6 +30,15 @@ make run                  # API docs at http://localhost:8000/docs
 make test
 ```
 
+Create the first admin account (the password is typed hidden and stored only as a hash):
+
+```
+uv run python -m aibi.create_user YOUR_NAME --role admin
+```
+
+Then log in on the dashboard, choosing "Admin". Admins create more accounts (viewers need a region) in the
+**User accounts** section of the dashboard.
+
 Frontend, in a second terminal:
 
 ```
@@ -48,8 +57,8 @@ Open the dashboard at exactly `http://localhost:3000`; the backend only accepts 
 | `DATA_SOURCE` | `csv` (default) or `postgres` |
 | `DATABASE_URL`, `DATABASE_TABLE` | PostgreSQL connection, for example `postgresql+psycopg2://user:password@localhost:5432/aibi` |
 | `LLM_API_KEY`, `LLM_MODEL` | AI model for plain-language questions, AI-written SQL, the planner and report summaries |
-| `APP_USERNAME`, `APP_PASSWORD` | Admin login (sees all data) |
-| `VIEWER_USERNAME`, `VIEWER_PASSWORD`, `VIEWER_REGION` | Viewer login, limited to one region |
+| `USERS_DB_URL` | Where accounts are stored (default `sqlite:///users.db`) |
+| `APP_SECRET` | Optional key that signs login tokens; if empty, everyone logs in again after a restart |
 | `APP_API_KEY` | Optional key (`x-api-key` header) for API clients; gives admin-level access |
 | `REPORT_EVERY_HOURS` | Saves a scheduled PDF report to `reports/` (0 = off) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_TO` | Optional email delivery of scheduled reports |
@@ -73,7 +82,7 @@ Never commit `.env`. To copy the sample CSV into PostgreSQL:
 - **Dashboard:** KPI cards, filters, charts (bar, line, pie), tables, a kept history of answers,
   Explain, Investigate and Plan buttons, and report downloads.
 - **Reports:** two templates (sales, and product and customer) as PDF and Excel.
-- **Security and operations:** login, admin and viewer roles, region-based data permissions applied to every
+- **Security and operations:** accounts in a database with scrypt-hashed, salted passwords, admin and viewer roles chosen at login (the role must match the account), an admin screen for creating accounts, region-based data permissions applied to every
   query and report, an audit log (`logs/audit.log`), request IDs on every response and log line,
   automated tests, a Dockerfile and CI (GitHub Actions).
 
@@ -86,6 +95,6 @@ This is a prototype, not the full platform in the specification.
 - **Not fully tested:** email delivery, the Docker image, and PostgreSQL with larger data.
 - **Planner and AI features** need `LLM_API_KEY`; without it the analyst only understands simple questions.
 - **Each question stands alone:** there is no conversation memory, so follow-ups such as "what about the North?" are not understood.
-- **Roles** are configured in `.env` (one admin, one viewer), not in a user database.
+- **Accounts:** there is no password reset, account deletion, login lockout or SSO yet; the first admin is created from the command line.
 - The forecast is a simple linear trend and is low confidence on small data.
 - Lineage records the dataset, source, region limit and request ID per answer; it is not a full lineage graph.

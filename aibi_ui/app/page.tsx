@@ -17,7 +17,10 @@ async function send(path: string, body?: object) {
   if (body) headers["Content-Type"] = "application/json";
   const res = await fetch(API + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
   if (res.status === 401 && path !== "/login") { sessionStorage.removeItem("token"); location.reload(); }
-  if (!res.ok) throw new Error(path === "/login" ? "Wrong username or password" : `${path} failed (${res.status})`);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail ?? body.error ?? `${path} failed (${res.status})`);
+  }
   return res;
 }
 
@@ -39,7 +42,9 @@ function Login({ onLogin }: { onLogin: () => void }) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      sessionStorage.setItem("token", (await call("/login", form)).token);
+      const login = await call("/login", form);
+      sessionStorage.setItem("token", login.token);
+      sessionStorage.setItem("role", login.role);
       onLogin();
     } catch (err) { setError(err instanceof TypeError ? "Can't reach the backend on port 8000." : (err as Error).message); }
   }
@@ -49,6 +54,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
         <h2>Log in to AIBI Analytics</h2>
         <label>Username<input name="username" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+        <label>Log in as<select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
         <button>Log in</button>
         {error && <p role="alert">{error}</p>}
       </form>
@@ -137,7 +143,45 @@ export default function Page() {
   return token ? <Dashboard /> : <Login onLogin={() => setToken(true)} />;
 }
 
+function UsersPanel() {
+  const [users, setUsers] = useState<any[]>([]);
+  const [message, setMessage] = useState("");
+  const load = () => call("/users").then(setUsers).catch((e) => setMessage(e.message));
+  useEffect(() => { load(); }, []);
+
+  async function add(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const values: any = Object.fromEntries(new FormData(form));
+    try {
+      await call("/users", { ...values, region: values.region || null });
+      form.reset();
+      setMessage("Account created.");
+      load();
+    } catch (err) { setMessage((err as Error).message); }
+  }
+
+  return (
+    <section id="users" className="card">
+      <h2>User accounts</h2>
+      <form className="ask" onSubmit={add}>
+        <input name="username" placeholder="Username" aria-label="Username" required />
+        <input name="password" type="password" placeholder="Password (8+ characters)" aria-label="Password" minLength={8} autoComplete="new-password" required />
+        <select name="role" aria-label="Role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select>
+        <input name="region" placeholder="Region (viewers only)" aria-label="Region" />
+        <button>Create account</button>
+      </form>
+      {message && <p className="muted" role="status">{message}</p>}
+      <div className="table"><table>
+        <thead><tr><th>Username</th><th>Role</th><th>Region</th></tr></thead>
+        <tbody>{users.map((u) => <tr key={u.username}><td>{u.username}</td><td>{u.role}</td><td>{u.region ?? "All"}</td></tr>)}</tbody>
+      </table></div>
+    </section>
+  );
+}
+
 function Dashboard() {
+  const isAdmin = sessionStorage.getItem("role") === "admin";
   const [filter, setFilter] = useState({ region: "", product: "", from: "", to: "" });
   const [theme, setTheme] = useState("ocean");
   const [data, setData] = useState<any>(null);
@@ -189,8 +233,8 @@ function Dashboard() {
     <div className="app" data-theme={theme}>
       <aside>
         <h1>AIBI Analytics</h1>
-        <a href="#overview">Overview</a><a href="#ask">Ask your data</a><a href="#data">Sales records</a><a href="#reports">Reports</a>
-        <button onClick={() => { sessionStorage.removeItem("token"); location.reload(); }}>Log out</button>
+        <a href="#overview">Overview</a><a href="#ask">Ask your data</a><a href="#data">Sales records</a><a href="#reports">Reports</a>{isAdmin && <a href="#users">Users</a>}
+        <button onClick={() => { sessionStorage.clear(); location.reload(); }}>Log out</button>
         <div className="themes">
           {["ocean", "plum", "night"].map((t) => (
             <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>))}
@@ -259,6 +303,7 @@ function Dashboard() {
           <div className="ask"><button onClick={() => download("pdf")}>Download PDF report</button><button onClick={() => download("xlsx")}>Download Excel report</button>
             <button onClick={() => download("pdf", "products")}>Product and customer PDF</button><button onClick={() => download("xlsx", "products")}>Product and customer Excel</button></div>
         </section>
+        {isAdmin && <UsersPanel />}
       </main>
     </div>
   );
