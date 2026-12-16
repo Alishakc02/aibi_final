@@ -60,6 +60,18 @@ Create the first admin account in a second terminal:
 
 Stop with `docker compose down`. Accounts, logs and reports are kept in Docker volumes, so they survive restarts. Shortcuts: `make docker-up`, `make docker-down`. CI builds both images on every push.
 
+## Monitoring and publishing
+
+The backend serves Prometheus metrics at http://localhost:8000/metrics: request counts by method, route and status, request time, and uptime (counts only, no data; do not expose this port publicly). Every response and log line also carries a request ID (`X-Request-ID`) that ties a request to its audit log lines and answer lineage.
+
+To see the metrics in Prometheus (optional):
+
+```
+make docker-monitor       # then open http://localhost:9090 and try aibi_http_requests_total
+```
+
+On every push to `main`, CI runs the tests, builds both images and, if they pass, publishes them to GitHub Container Registry as `ghcr.io/<owner>/aibi-backend` and `ghcr.io/<owner>/aibi-frontend` (tags `latest` and the commit id).
+
 ## Configuration (.env)
 
 | Setting | Purpose |

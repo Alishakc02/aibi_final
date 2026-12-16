@@ -9,12 +9,12 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from aibi.api import ai_router, auth, data_router
 from aibi.service import report_service
 from aibi.setting import Settings
-from aibi.util import mailer
+from aibi.util import mailer, metrics
 from aibi.util.context import allowed_region, request_id
 
 class RequestIdFilter(logging.Filter):
@@ -62,7 +62,7 @@ app = FastAPI(title="AIBI Platform", lifespan=lifespan)
 async def auth_and_audit(request: Request, call_next):
     rid = uuid.uuid4().hex[:8]
     request_id.set(rid)
-    open_path = request.url.path in ("/hc", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
+    open_path = request.url.path in ("/hc", "/metrics", "/docs", "/openapi.json", "/login") or request.method == "OPTIONS"
     key = request.headers.get("x-api-key", "")
     username, region = "anonymous", None
     auth_on = Settings.AUTH_REQUIRED or bool(Settings.APP_API_KEY)
@@ -76,11 +76,14 @@ async def auth_and_audit(request: Request, call_next):
             username, region, request.state.role = user["username"], user["region"], user["role"]
         else:
             audit.info("user=anonymous %s %s 401", request.method, request.url.path)
+            metrics.record(request.method, "unauthorized", 401, 0.0)
             return JSONResponse(status_code=401, content={"error": "Please log in"}, headers={"X-Request-ID": rid})
     allowed_region.set(region)
     start = time.time()
     response = await call_next(request)
     response.headers["X-Request-ID"] = rid
+    route = request.scope.get("route")
+    metrics.record(request.method, route.path if route else "unmatched", response.status_code, time.time() - start)
     audit.info("user=%s %s %s %s %.0fms", username, request.method, request.url.path, response.status_code, (time.time() - start) * 1000)
     return response
 
@@ -100,6 +103,11 @@ def bad_request(request: Request, exc: ValueError):
 @app.get("/hc")
 def health():
     return {"status": "OK"}
+
+
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics():
+    return PlainTextResponse(metrics.render(), media_type="text/plain; version=0.0.4")
 
 
 if __name__ == "__main__":
