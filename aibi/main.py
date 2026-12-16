@@ -42,7 +42,7 @@ async def scheduled_reports():
             Path("reports").mkdir(exist_ok=True)
             pdf = report_service.build("pdf")
             Path(f"reports/sales_{int(time.time())}.pdf").write_bytes(pdf)
-            await asyncio.to_thread(mailer.send_report, pdf)
+            await asyncio.to_thread(mailer.send_report, pdf, "pdf", "sales")
         except Exception:
             audit.exception("scheduled report failed")
 

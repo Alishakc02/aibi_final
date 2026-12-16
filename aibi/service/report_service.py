@@ -1,5 +1,5 @@
 import io
-from datetime import datetime
+from datetime import date, datetime
 from xml.sax.saxutils import escape
 
 from openpyxl import Workbook
@@ -12,6 +12,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Table, TableStyle
 from aibi.entity.query import QueryRequest
 from aibi.service import insight_service, reporting_agent
 from aibi.service.query_service import QueryService
+from aibi.service.sql_service import run_sql
 
 
 def money(value) -> str:
@@ -23,14 +24,14 @@ def one(aggregation: str, metric: str = "amount"):
 
 
 def table(header: list[str], rows: list[list[str]]) -> Table:
-    t = Table([header] + rows, colWidths=[225, 225], repeatRows=1)
+    t = Table([header] + rows, colWidths=[450 / len(header)] * len(header), repeatRows=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0b3b4f")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f6f8")]),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d9e5ea")),
-        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("ALIGN", (len(header) - 1 if len(header) == 2 else 1, 0), (-1, -1), "RIGHT"),
     ]))
     return t
 
@@ -83,39 +84,101 @@ def pdf(months: list[dict]) -> bytes:
     return out.getvalue()
 
 
-def products_pdf() -> bytes:
-    """Template 2: revenue by product and by customer."""
-    def ranked(column: str):
-        rows = QueryService().run(QueryRequest(group_by=column))
-        return sorted(((str(r["label"]), r["value"]) for r in rows), key=lambda r: -r[1])
+# ---- Template engine: each template builds a spec; one renderer makes the PDF and the Excel file ----
 
+def cell(value, column: str) -> str:
+    if isinstance(value, (int, float)):
+        return f"{value:.1f}%" if "%" in column else money(value)
+    return "" if value is None else str(value)
+
+
+def month_name(day) -> str:
+    return day.strftime("%B %Y")
+
+
+def ranked(column: str) -> list[tuple[str, float]]:
+    rows = QueryService().run(QueryRequest(group_by=column))
+    return sorted(((str(r["label"]), r["value"]) for r in rows), key=lambda r: -r[1])
+
+
+def products_spec() -> dict:
     products, customers = ranked("product"), ranked("customer")
     total = sum(v for _, v in products)
-    summary = (f"Revenue of {money(total)} came from {len(products)} products and {len(customers)} customers. "
-               + (f"The top product was {products[0][0]} ({money(products[0][1])}) and the top customer "
-                  f"was {customers[0][0]} ({money(customers[0][1])})." if products and customers else ""))
+    summary = f"Revenue of {money(total)} came from {len(products)} products and {len(customers)} customers."
+    if products and customers:
+        summary += (f" The top product was {products[0][0]} ({money(products[0][1])}) and the top customer "
+                    f"was {customers[0][0]} ({money(customers[0][1])}).")
+    return {"title": "AIBI Product and Customer Report", "summary": summary, "sections": [
+        {"heading": "Revenue by Product", "columns": ["Product", "Revenue"], "rows": [list(r) for r in products],
+         "chart": products},
+        {"heading": "Revenue by Customer", "columns": ["Customer", "Revenue"], "rows": [list(r) for r in customers]}]}
+
+
+def regions_spec() -> dict:
+    regions = ranked("region")
+    total = sum(v for _, v in regions) or 1
+    detail = run_sql("SELECT region, product, SUM(amount) AS value FROM data GROUP BY 1, 2 ORDER BY 1, 3 DESC")
+    summary = f"Revenue of {money(total)} across {len(regions)} regions."
+    if regions:
+        summary += f" {regions[0][0]} led with {regions[0][1] / total:.1%} of revenue."
+    return {"title": "AIBI Regional Report", "summary": summary, "sections": [
+        {"heading": "Revenue by Region", "columns": ["Region", "Revenue", "Share (%)"],
+         "rows": [[n, v, v / total * 100] for n, v in regions], "chart": regions},
+        {"heading": "Revenue by Region and Product", "columns": ["Region", "Product", "Revenue"],
+         "rows": [[r["region"], r["product"], r["value"]] for r in detail]}]}
+
+
+def trend_spec() -> dict:
+    months = insight_service.complete_months()
+    rows, previous = [], None
+    for m in months:
+        change = None if previous is None else m["value"] - previous
+        percent = None if not previous else change / previous * 100
+        rows.append([month_name(m["label"]), m["value"], change, percent])
+        previous = m["value"]
+    future = insight_service.forecast(3)
+    sections = [{"heading": "Month-over-Month Revenue", "columns": ["Month", "Revenue", "Change", "Change (%)"],
+                 "rows": rows, "chart": [(f"{r[0][:3]} {r[0][-2:]}", r[1]) for r in rows]}]
+    summary = "Not enough finished months for a trend."
+    if len(rows) >= 2:
+        summary = (f"Revenue moved from {money(rows[0][1])} in {rows[0][0]} to {money(rows[-1][1])} in {rows[-1][0]}; "
+                   f"the last month changed by {money(rows[-1][2])}.")
+    if future["forecast"]:
+        last = months[-1]["label"]
+        names = [month_name(date(last.year + (last.month + i) // 12, (last.month + i) % 12 + 1, 1)) for i in range(3)]
+        sections.append({"heading": f"Forecast ({future['confidence']} confidence, about 80% range)",
+                         "columns": ["Month", "Forecast", "Low", "High"],
+                         "rows": [[n, f, lo, hi] for n, f, lo, hi in zip(names, future["forecast"], future["lower"], future["upper"])]})
+    return {"title": "AIBI Revenue Trend Report", "summary": summary, "sections": sections}
+
+
+TEMPLATES = {"products": products_spec, "regions": regions_spec, "trend": trend_spec}
+
+
+def render_pdf(spec: dict) -> bytes:
     s = getSampleStyleSheet()
-    story = [Paragraph("AIBI Product and Customer Report", s["Title"]),
-             Paragraph(f"Generated: {datetime.now():%d %B %Y, %H:%M}", s["Normal"]),
-             Paragraph("Summary", s["Heading2"]), Paragraph(escape(summary), s["Normal"]),
-             Paragraph("Revenue by Product", s["Heading2"]), chart(products, 12),
-             table(["Product", "Revenue"], [[n, money(v)] for n, v in products]),
-             Paragraph("Revenue by Customer", s["Heading2"]),
-             table(["Customer", "Revenue"], [[n, money(v)] for n, v in customers]),
-             Paragraph("Generated by AIBI Analytics", s["Italic"])]
+    story = [Paragraph(spec["title"], s["Title"]), Paragraph(f"Generated: {datetime.now():%d %B %Y, %H:%M}", s["Normal"]),
+             Paragraph("Summary", s["Heading2"]), Paragraph(escape(spec["summary"]), s["Normal"])]
+    for section in spec["sections"]:
+        story.append(Paragraph(escape(section["heading"]), s["Heading2"]))
+        if section.get("chart"):
+            story.append(chart(section["chart"], 6))
+        header = section["columns"]
+        story.append(table(header, [[cell(v, h) for v, h in zip(row, header)] for row in section["rows"]]))
+    story.append(Paragraph("Generated by AIBI Analytics", s["Italic"]))
     out = io.BytesIO()
-    SimpleDocTemplate(out, title="AIBI Product and Customer Report").build(story)
+    SimpleDocTemplate(out, title=spec["title"]).build(story)
     return out.getvalue()
 
 
-def products_xlsx() -> bytes:
+def render_xlsx(spec: dict) -> bytes:
     wb = Workbook()
-    for index, column in enumerate(("product", "customer")):
-        sheet = wb.active if index == 0 else wb.create_sheet()
-        sheet.title = column.title() + "s"
-        sheet.append([column.title(), "Revenue"])
-        for r in QueryService().run(QueryRequest(group_by=column)):
-            sheet.append([str(r["label"]), r["value"]])
+    wb.remove(wb.active)
+    for section in spec["sections"]:
+        sheet = wb.create_sheet(section["heading"][:31].replace("/", "-"))
+        sheet.append(section["columns"])
+        for row in section["rows"]:
+            sheet.append(row)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -124,10 +187,11 @@ def products_xlsx() -> bytes:
 def build(fmt: str, template: str = "sales") -> bytes:
     if fmt not in ("pdf", "xlsx"):
         raise ValueError("Format must be pdf or xlsx")
-    if template == "products":
-        return products_pdf() if fmt == "pdf" else products_xlsx()
+    if template in TEMPLATES:
+        spec = TEMPLATES[template]()
+        return render_pdf(spec) if fmt == "pdf" else render_xlsx(spec)
     if template != "sales":
-        raise ValueError("Template must be sales or products")
+        raise ValueError("Template must be one of: sales, " + ", ".join(TEMPLATES))
     months = insight_service.monthly()
     if fmt == "pdf":
         return pdf(months)

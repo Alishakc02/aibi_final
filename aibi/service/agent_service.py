@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date, datetime
 
 import duckdb
@@ -37,9 +38,38 @@ def answer_with_sql(question: str) -> dict:
             "lineage": lineage()}
 
 
+def rule_plan(question: str) -> list[str]:
+    """Used when there is no AI key: spot what the question is about and ask the matching simple questions."""
+    q = question.lower()
+    steps = []
+    if re.search(r"\bwhy\b|drop|decreas|declin|fell|increas|change", q):
+        steps.append("why did revenue decrease")
+    steps += [f"revenue by {dim}" for dim in ("region", "product", "customer") if dim in q]
+    if re.search(r"month|trend|over time", q):
+        steps.append("monthly revenue")
+    if "average" in q:
+        steps.append("average order value")
+    if re.search(r"\borders?\b|how many", q):
+        steps.append("number of orders")
+    return (steps or [question])[:3]
+
+
 def plan_and_answer(question: str, ask) -> dict:
     """Break a complex question into at most 3 simple ones and answer each."""
-    system = ('Split the question into 1 to 3 simple data questions about sales. '
-              'Reply with JSON only: {"steps": [str]}.')
-    steps = llm.ask_json(system, question).get("steps", [])[:3]
-    return {"question": question, "steps": [{"question": s, **ask(s)} for s in steps]}
+    planner, steps = "rules", []
+    if Settings.LLM_API_KEY:
+        system = ('Split the question into 1 to 3 simple data questions about sales. A question about why '
+                  'revenue dropped or changed becomes the step "why did revenue decrease". '
+                  'Reply with JSON only: {"steps": [str]}.')
+        try:
+            steps = [str(x) for x in llm.ask_json(system, question).get("steps", [])][:3]
+            planner = "ai"
+        except (httpx.HTTPError, ValueError, KeyError, AttributeError):
+            steps = []  # AI unavailable: use the rules below instead of failing
+    wants_why = "why did revenue decrease" in rule_plan(question)
+    if steps and wants_why and not any(re.search(r"why|decreas|drop|chang", x.lower()) for x in steps):
+        steps = ["why did revenue decrease"] + steps[:2]  # the AI left out the investigation step
+    steps = steps or rule_plan(question)
+    if planner == "rules" and Settings.LLM_API_KEY:
+        planner = "rules (AI planner unavailable)"
+    return {"question": question, "planner": planner, "steps": [{"question": s, **ask(s)} for s in steps]}

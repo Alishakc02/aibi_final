@@ -53,12 +53,38 @@ def anomalies(threshold: float = 3.5) -> list[dict]:
     return [r for r, d in zip(rows, deviations) if d / scale > threshold]
 
 
+def holt(values: list[float], periods: int) -> dict:
+    """Holt's linear smoothing: the level and trend settings are chosen to fit the past best."""
+    best = None
+    for alpha in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9):
+        for beta in (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9):
+            level, trend, errors = values[0], values[1] - values[0], []
+            for v in values[1:]:
+                errors.append(v - (level + trend))
+                new_level = alpha * v + (1 - alpha) * (level + trend)
+                trend = beta * (new_level - level) + (1 - beta) * trend
+                level = new_level
+            sse = sum(e * e for e in errors)
+            if best is None or sse < best[0]:
+                best = (sse, level, trend, len(errors))
+    sse, level, trend, count = best
+    sigma = (sse / count) ** 0.5  # typical one-month error on the past data
+    points = []
+    for h in range(1, periods + 1):
+        middle, spread = level + h * trend, 1.28 * sigma * h ** 0.5  # about an 80% range
+        points.append((max(0, round(middle, 2)), max(0, round(middle - spread, 2)), round(middle + spread, 2)))
+    return {"forecast": [p[0] for p in points], "lower": [p[1] for p in points],
+            "upper": [p[2] for p in points], "typical_error": round(sigma, 2)}
+
+
 def forecast(periods: int = 3) -> dict:
     y = [r["value"] for r in complete_months()]
-    n = len(y)
-    if n < 3:
+    if len(y) < 3:
         return {"forecast": [], "note": "Need at least 3 finished months"}
-    x_bar, y_bar = (n - 1) / 2, mean(y)
-    slope = sum((i - x_bar) * (v - y_bar) for i, v in enumerate(y)) / sum((i - x_bar) ** 2 for i in range(n))
-    return {"forecast": [max(0, round(y_bar + slope * (n + i - x_bar), 2)) for i in range(periods)],
-            "note": "Simple linear trend of finished months; low confidence on small data"}
+    result = holt(y, periods)
+    relative_error = result["typical_error"] / (mean(y) or 1)
+    result["confidence"] = "low" if len(y) < 12 or relative_error > 0.3 else "medium" if relative_error > 0.15 else "high"
+    result["method"] = "Holt linear smoothing (trend only, no seasonality)"
+    result["note"] = (f"Based on {len(y)} finished months. The range is about 80%. "
+                      "A trend forecast cannot predict one-off events.")
+    return result

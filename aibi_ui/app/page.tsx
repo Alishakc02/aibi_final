@@ -131,6 +131,10 @@ function Answer({ r }: { r: any }) {
   const rows: Row[] | undefined = Array.isArray(r.rows) && r.rows.length && r.rows.every((x: any) => typeof x.value === "number") ? r.rows : undefined;
   return (<>
     {r.answer && (!rows || rows.length === 1) && <p><b>{r.answer}</b></p>}
+    {rows && rows.length > 1 && rows.every((x) => x.label != null) && (() => {
+      const top = rows.reduce((a, b) => (b.value > a.value ? b : a));
+      return <p><b>Largest: {top.label} ({fmt(top.value)})</b></p>;
+    })()}
     {rows && <div style={{ marginTop: 16 }}><AnswerChart key={JSON.stringify(rows)} rows={rows} /></div>}
     {Array.isArray(r.warnings) && r.warnings.map((w: string) => <p className="muted" key={w}>Warning: {w}</p>)}
   </>);
@@ -141,6 +145,34 @@ export default function Page() {
   useEffect(() => setToken(!!sessionStorage.getItem("token")), []);
   if (token === null) return null;
   return token ? <Dashboard /> : <Login onLogin={() => setToken(true)} />;
+}
+
+const TEMPLATES = [["sales", "Sales overview"], ["products", "Products and customers"], ["regions", "Regions"], ["trend", "Revenue trend and forecast"]];
+
+function ReportsPanel({ isAdmin }: { isAdmin: boolean }) {
+  const [template, setTemplate] = useState("sales");
+  const [message, setMessage] = useState("");
+
+  async function email(fmt: string) {
+    setMessage("Sending…");
+    try { const r = await call("/report/email", { fmt, template }); setMessage(`Sent to ${r.to}.`); }
+    catch (err) { setMessage((err as Error).message); }
+  }
+
+  return (
+    <section id="reports" className="card">
+      <h2>Reports</h2>
+      <div className="ask">
+        <select aria-label="Report template" value={template} onChange={(e) => setTemplate(e.target.value)}>
+          {TEMPLATES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <button onClick={() => download("pdf", template)}>Download PDF</button>
+        <button onClick={() => download("xlsx", template)}>Download Excel</button>
+        {isAdmin && <button onClick={() => email("pdf")}>Email PDF</button>}
+      </div>
+      {message && <p className="muted" role="status">{message}</p>}
+    </section>
+  );
 }
 
 function UsersPanel() {
@@ -267,7 +299,7 @@ function Dashboard() {
                   <span>{fmt(r.value)}</span><i style={{ height: `${(r.value / max) * 80}%` }} />{month(r.label!)}
                 </div>))}
             </div>
-            {!filtered && data.forecast.forecast.length > 0 && <p className="muted">Trend forecast for the next 3 months: {data.forecast.forecast.map(fmt).join(", ")} (low confidence).</p>}
+            {!filtered && data.forecast.forecast.length > 0 && <p className="muted">Trend forecast for the next 3 months: {data.forecast.forecast.map(fmt).join(", ")} ({data.forecast.confidence ?? "low"} confidence, {data.forecast.method ?? "trend"}). Range for the first month: {fmt(data.forecast.lower?.[0] ?? 0)} to {fmt(data.forecast.upper?.[0] ?? 0)}.</p>}
           </section>
           <div className="two">
             <section className="card"><h2>Revenue by region</h2><Donut rows={sumBy(rows, (r) => r.region)} /></section>
@@ -298,11 +330,7 @@ function Dashboard() {
               <Result result={h.result} />
             </div>))}
         </section>
-        <section id="reports" className="card">
-          <h2>Reports</h2>
-          <div className="ask"><button onClick={() => download("pdf")}>Download PDF report</button><button onClick={() => download("xlsx")}>Download Excel report</button>
-            <button onClick={() => download("pdf", "products")}>Product and customer PDF</button><button onClick={() => download("xlsx", "products")}>Product and customer Excel</button></div>
-        </section>
+        <ReportsPanel isAdmin={isAdmin} />
         {isAdmin && <UsersPanel />}
       </main>
     </div>

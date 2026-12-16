@@ -61,7 +61,7 @@ Open the dashboard at exactly `http://localhost:3000`; the backend only accepts 
 | `APP_SECRET` | Optional key that signs login tokens; if empty, everyone logs in again after a restart |
 | `APP_API_KEY` | Optional key (`x-api-key` header) for API clients; gives admin-level access |
 | `REPORT_EVERY_HOURS` | Saves a scheduled PDF report to `reports/` (0 = off) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_TO` | Optional email delivery of scheduled reports |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `REPORT_TO` | Optional email delivery. Admins can email a report from the dashboard; scheduled reports are emailed too. Port 465 uses SSL, other ports use STARTTLS (`SMTP_TLS=false` switches it off for a local test server). Reports are only ever sent to `REPORT_TO`. |
 
 Never commit `.env`. To copy the sample CSV into PostgreSQL:
 `PYTHONPATH=. uv run --with pandas python examples/load_postgres.py` (this replaces the target table).
@@ -76,12 +76,12 @@ Never commit `.env`. To copy the sample CSV into PostgreSQL:
   answer get AI-written SQL, which is checked to be a single read-only query on an isolated copy of the
   allowed data. Answers include the data used, metric, query, explanation and lineage.
 - **Agents:** an investigation agent (breaks a revenue change down by region, product and customer),
-  anomaly detection, a simple trend forecast, a question planner, and a reporting agent that writes the
+  anomaly detection, a forecast (Holt linear smoothing with a range and a confidence label), a question planner (uses the AI model when a key is set, and simple rules otherwise), and a reporting agent that writes the
   report summary and falls back to a standard summary if the text contains numbers not in the data.
 - **Result checks:** empty, negative and extreme results are flagged.
 - **Dashboard:** KPI cards, filters, charts (bar, line, pie), tables, a kept history of answers,
   Explain, Investigate and Plan buttons, and report downloads.
-- **Reports:** two templates (sales, and product and customer) as PDF and Excel.
+- **Reports:** four templates (sales overview, products and customers, regions, revenue trend with forecast) as PDF and Excel, downloadable or emailed by an admin.
 - **Security and operations:** accounts in a database with scrypt-hashed, salted passwords, admin and viewer roles chosen at login (the role must match the account), an admin screen for creating accounts, region-based data permissions applied to every
   query and report, an audit log (`logs/audit.log`), request IDs on every response and log line,
   automated tests, a Dockerfile and CI (GitHub Actions).
@@ -92,9 +92,9 @@ This is a prototype, not the full platform in the specification.
 
 - **Not built:** SSO, tenant isolation, PII masking, streaming (Kafka), ClickHouse/Iceberg, OpenTelemetry
   tracing, metrics dashboards, a workflow engine, and separate agent services.
-- **Not fully tested:** email delivery, the Docker image, and PostgreSQL with larger data.
-- **Planner and AI features** need `LLM_API_KEY`; without it the analyst only understands simple questions.
+- **Not fully tested:** the Docker image and PostgreSQL with larger data. Email was tested against a local mail server, not against a real provider.
+- **AI-written SQL and free-form questions** need `LLM_API_KEY`. Without it the analyst only understands the defined metrics, and the planner uses simple rules.
 - **Each question stands alone:** there is no conversation memory, so follow-ups such as "what about the North?" are not understood.
 - **Accounts:** there is no password reset, account deletion, login lockout or SSO yet; the first admin is created from the command line.
-- The forecast is a simple linear trend and is low confidence on small data.
+- The forecast is a trend only (no seasonality) and is low confidence on short or noisy history.
 - Lineage records the dataset, source, region limit and request ID per answer; it is not a full lineage graph.

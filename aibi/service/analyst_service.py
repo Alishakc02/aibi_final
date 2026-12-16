@@ -11,6 +11,7 @@ from aibi.setting import Settings
 from aibi.util import llm
 
 
+NEEDS_AI = {"answer": "I cannot answer that from the defined metrics. Free-form questions need an AI key (LLM_API_KEY in .env)."}
 CANNOT = {"answer": "I cannot answer that from the available metrics."}
 # words that do not change the meaning of a question; anything else unknown means refuse
 FILLER = {"what", "was", "is", "are", "were", "the", "total", "show", "me", "of", "in", "for", "how",
@@ -106,7 +107,7 @@ class AnalystService:
         p = self.plan(question)
         name = p.get("metric_name")
         if name not in METRICS:
-            return agent_service.answer_with_sql(question) if Settings.LLM_API_KEY else CANNOT
+            return agent_service.answer_with_sql(question) if Settings.LLM_API_KEY else NEEDS_AI
         req = QueryRequest(**semantic_service.metric_fields(name), group_by=p.get("group_by"), date_part=p.get("date_part"),
                            filters=p.get("filters") or {}, month=p.get("month"))
         rows = QueryService().run(req)
