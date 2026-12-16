@@ -1,8 +1,12 @@
 .env
 .venv
+.git
+.github
 aibi_ui
+aibi.egg-info
+tests
 __pycache__
-
+.pytest_cache
 logs
-
+reports
 users.db

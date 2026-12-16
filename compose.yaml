@@ -1,0 +1,31 @@
+services:
+  backend:
+    build: .
+    env_file: .env
+    environment:
+      API_PORT: "8000"
+      USERS_DB_URL: sqlite:////app/data/users.db
+    ports:
+      - "8000:8000"
+    volumes:
+      - aibi-data:/app/data
+      - aibi-logs:/app/logs
+      - aibi-reports:/app/reports
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./aibi_ui
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  aibi-data:
+  aibi-logs:
+  aibi-reports:
