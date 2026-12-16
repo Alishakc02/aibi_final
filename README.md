@@ -49,6 +49,17 @@ npm run dev               # http://localhost:3000
 
 Open the dashboard at exactly `http://localhost:3000`; the backend only accepts that address.
 
+## Run with Docker
+
+Needs Docker Desktop (or any Docker engine with Compose). From the repo root:
+
+- Dashboard: http://localhost:3000 (open exactly this address; the backend only accepts it)
+- API docs: http://localhost:8000/docs, health check: http://localhost:8000/hc
+
+Create the first admin account in a second terminal:
+
+Stop with `docker compose down`. Accounts, logs and reports are kept in Docker volumes, so they survive restarts. Shortcuts: `make docker-up`, `make docker-down`. CI builds both images on every push.
+
 ## Configuration (.env)
 
 | Setting | Purpose |
@@ -92,7 +103,7 @@ This is a prototype, not the full platform in the specification.
 
 - **Not built:** SSO, tenant isolation, PII masking, streaming (Kafka), ClickHouse/Iceberg, OpenTelemetry
   tracing, metrics dashboards, a workflow engine, and separate agent services.
-- **Not fully tested:** the Docker image and PostgreSQL with larger data. Email was tested against a local mail server, not against a real provider.
+- **Not fully tested:** PostgreSQL with larger data. Email delivery was tested with Gmail. The Docker setup (backend, frontend, Compose) was run end to end on macOS; the frontend is built for `http://localhost:8000` and the backend only allows `http://localhost:3000`, so deploying elsewhere means changing both.
 - **AI-written SQL and free-form questions** need `LLM_API_KEY`. Without it the analyst only understands the defined metrics, and the planner uses simple rules.
 - **Each question stands alone:** there is no conversation memory, so follow-ups such as "what about the North?" are not understood.
 - **Accounts:** there is no password reset, account deletion, login lockout or SSO yet; the first admin is created from the command line.
