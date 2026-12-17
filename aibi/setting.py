@@ -7,7 +7,7 @@ load_dotenv()
 
 class Settings:
     LLM_API_KEY = os.getenv("LLM_API_KEY", "")
-    LLM_MODEL = os.getenv("LLM_MODEL", "claude-sonnet-5-5")
+    LLM_MODEL = os.getenv("LLM_MODEL", "gemini-flash-latest")
     USERS_DB_URL = os.getenv("USERS_DB_URL", "sqlite:///users.db")  # accounts, with hashed passwords
     AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "true").lower() != "false"
     APP_SECRET = os.getenv("APP_SECRET", "")  # signs login tokens; optional

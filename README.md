@@ -76,7 +76,7 @@ On every push to `main`, CI runs the tests, builds both images and, if they pass
 
 | Setting | Purpose |
 |---|---|
-| `CSV_PATH` | Sample data file |
+| `CSV_PATH` | Sample data file (CSV or Parquet) |
 | `DATA_SOURCE` | `csv` (default) or `postgres` |
 | `DATABASE_URL`, `DATABASE_TABLE` | PostgreSQL connection, for example `postgresql+psycopg2://user:password@localhost:5432/aibi` |
 | `LLM_API_KEY`, `LLM_MODEL` | AI model for plain-language questions, AI-written SQL, the planner and report summaries |
